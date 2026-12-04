@@ -1,0 +1,65 @@
+
+# TAAT Care V2 - Public Repository
+
+# Python environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Private configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Personal data and user privacy
+data/
+database/
+uploads/
+profiles/
+recordings/
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Downloaded AI models
+models/
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.gguf
+
+# Generated logs and audio recordings
+logs/
+*.log
+*.wav
+*.mp3
+*.flac
+*.ogg
+tamil_test_result.txt
+
+# Editor settings
+.vscode/
+.idea/
+
+# Operating system files
+Thumbs.db
+.DS_Store
+
+# Preserve development source code,
+# previous Python versions, tests,
+# documentation and dependency files.
+
+auto_language_result.txt
