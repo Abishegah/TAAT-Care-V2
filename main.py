@@ -1,3 +1,5 @@
+import argparse
+
 import requests
 
 from config import APP_NAME, APP_VERSION
@@ -63,4 +65,15 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=f"Start {APP_NAME}.")
+    parser.add_argument(
+        "--voice",
+        action="store_true",
+        help="Start voice mode and listen for Hey TAAT.",
+    )
+    if parser.parse_args().voice:
+        from taat_voice_assistant import main as run_voice
+
+        run_voice()
+    else:
+        main()
