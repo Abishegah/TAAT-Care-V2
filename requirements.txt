@@ -1,2 +1,12 @@
 requests
 python-dotenv
+numpy
+scipy
+sounddevice
+faster-whisper
+piper-tts
+openwakeword
+onnxruntime
+edge-tts
+miniaudio
+av

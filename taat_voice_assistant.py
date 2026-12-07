@@ -1,72 +1,54 @@
-from full_voice_conversation_test import speak_streaming_response
-
-import time
 import re
-import numpy as np
-import sounddevice as sd
+import time
 
-from scipy.signal import resample_poly
-from openwakeword.model import Model
+from audio.recording import load_voice_activity_detector, record_speech
+from config import CONVERSATION_TIMEOUT, MAX_HISTORY_TURNS
+from intelligence.conversation_memory import ConversationMemory
+from speech.recognition import load_whisper_model, transcribe_speech
+from speech.streaming import speak_streaming_response
+from speech.synthesis import load_piper_voice, speak
 
-from full_voice_conversation_test import record_speech
+WAKE_PHRASES = {
+    "hey taat",
+    "hey tart",
+    "hey tat",
+    "hey taught"
+}
 
-from full_voice_conversation_test import (
-    transcribe_speech,
-    get_ai_response,
-    speak,
-    history
-)
 
-MIC_DEVICE = 1
-SAMPLE_RATE = 44100
-BLOCK_SIZE = 3528
-WAKE_THRESHOLD = 0.5
+def is_wake_phrase(text):
+    phrase = text.lower().strip()
+    phrase = re.sub(r"[^a-z0-9\s]", "", phrase)
+    phrase = re.sub(r"\s+", " ", phrase).strip()
 
-print("Loading wake word engine...")
-
-wake_model = Model(
-    wakeword_models=["hey_jarvis"],
-    inference_framework="onnx"
-)
+    return phrase in WAKE_PHRASES
 
 
 def wait_for_wake_word():
-    wake_model.reset()
 
-    print("\nSTANDBY: Say Hey Jarvis")
+    print("\nSTANDBY: Say Hey TAAT")
 
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        blocksize=BLOCK_SIZE,
-        device=MIC_DEVICE,
-        channels=1,
-        dtype="int16"
-    ) as stream:
+    while True:
 
-        while True:
-            audio, overflowed = stream.read(BLOCK_SIZE)
+        recorded_audio, _ = record_speech(
+            timeout=None
+        )
 
-            if overflowed:
-                continue
+        if recorded_audio is None:
+            continue
 
-            audio = resample_poly(
-                audio.flatten().astype(np.float32),
-                160,
-                441
-            )
+        text = transcribe_speech(recorded_audio, wake_mode=True)
 
-            audio = np.clip(
-                audio, -32768, 32767
-            ).astype(np.int16)
+        if not text:
+            continue
 
-            predictions = wake_model.predict(audio)
+        print("Heard:", text)
 
-            score = predictions.get("hey_jarvis", 0)
+        if is_wake_phrase(text):
+            print("WAKE WORD DETECTED: Hey TAAT")
+            return
 
-            if score >= WAKE_THRESHOLD:
-                print(f"Wake word detected: {score:.2f}")
-                return
-
+        print("Wake phrase rejected.")
 
 
 STANDBY_COMMANDS = {
@@ -129,7 +111,7 @@ def normalize_command(text):
     return command.strip()
 
 
-def active_conversation():
+def active_conversation(memory):
 
     greeting = "Hello! I'm TAAT. How can I help you?"
 
@@ -141,7 +123,7 @@ def active_conversation():
 
     while True:
 
-        recorded_audio, duration = record_speech(timeout=30)
+        recorded_audio, _ = record_speech(timeout=CONVERSATION_TIMEOUT)
 
         if recorded_audio is None:
             print("Conversation timeout. Returning to standby.")
@@ -164,30 +146,33 @@ def active_conversation():
 
         if command in CLEAR_MEMORY_COMMANDS:
             print("Command recognized: CLEAR MEMORY")
-            history.clear()
+            memory.clear()
             speak("I have cleared our conversation memory.")
             time.sleep(0.5)
             continue
 
-        answer = speak_streaming_response(user_input)
+        answer = speak_streaming_response(user_input, memory)
 
         if answer:
             time.sleep(0.5)
 
 
 def main():
-
+    load_voice_activity_detector()
+    load_whisper_model()
+    load_piper_voice()
+    memory = ConversationMemory(max_exchanges=MAX_HISTORY_TURNS)
     print("==============================")
     print("TAAT CARE V2 - VOICE ASSISTANT")
     print("==============================")
-    print("Temporary wake word: Hey Jarvis")
+    print("Wake phrase: Hey TAAT")
     print("Continuous conversation enabled")
     print("Press Ctrl+C to stop")
 
     try:
         while True:
             wait_for_wake_word()
-            active_conversation()
+            active_conversation(memory)
 
     except KeyboardInterrupt:
         print("\nTAAT stopped.")
