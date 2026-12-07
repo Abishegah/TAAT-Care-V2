@@ -66,12 +66,23 @@ def main():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=f"Start {APP_NAME}.")
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--voice",
         action="store_true",
         help="Start voice mode and listen for Hey TAAT.",
     )
-    if parser.parse_args().voice:
+    modes.add_argument(
+        "--dashboard",
+        action="store_true",
+        help="Start voice mode with the facial expression dashboard.",
+    )
+    args = parser.parse_args()
+    if args.dashboard:
+        from facial_dashboard.dashboard import main as run_dashboard
+
+        run_dashboard(voice=True)
+    elif args.voice:
         from taat_voice_assistant import main as run_voice
 
         run_voice()

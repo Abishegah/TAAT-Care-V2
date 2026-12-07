@@ -1,6 +1,13 @@
 
 import tkinter as tk
-from conversation_panel import ConversationPanel
+from queue import Empty, SimpleQueue
+from threading import Event, Thread
+from tkinter import ttk
+
+if __package__:
+    from .conversation_panel import ConversationPanel
+else:
+    from conversation_panel import ConversationPanel
 
 BG_COLOR = "#0B1423"
 FACE_COLOR = "#56E5FA"
@@ -247,8 +254,7 @@ class RobotFace(tk.Canvas):
         self.after(120, self.animate_mouth)
 
 
-# Main dashboard
-def main():
+def main(*, voice=False):
 
     root = tk.Tk()
     root.title("TAAT Care - Interactive Dashboard")
@@ -336,6 +342,26 @@ def main():
     )
 
     response_pending = False
+    voice_finished = False
+    if voice:
+        voice_events = SimpleQueue()
+        text_input = SimpleQueue()
+        stop_event = Event()
+        language_input = SimpleQueue()
+        languages = {"Auto": "auto", "English": "en", "Tamil": "ta"}
+        language_input.put(languages["Auto"])
+        tk.Label(input_frame, text="Speech input", bg=BG_COLOR, fg=FACE_COLOR).pack(
+            side="left", before=message_entry, padx=(0, 6)
+        )
+        language_control = ttk.Combobox(
+            input_frame, values=tuple(languages), state="readonly", width=8
+        )
+        language_control.current(0)
+        language_control.pack(side="left", before=message_entry, padx=(0, 10))
+        language_control.bind(
+            "<<ComboboxSelected>>",
+            lambda event: language_input.put(languages[language_control.get()]),
+        )
 
     def finish_reply():
         nonlocal response_pending
@@ -360,7 +386,12 @@ def main():
 
         message = message_entry.get().strip()
 
-        if not message or response_pending:
+        if not message or response_pending or voice_finished:
+            return "break"
+
+        if voice:
+            message_entry.delete(0, tk.END)
+            text_input.put(message)
             return "break"
 
         response_pending = True
@@ -400,7 +431,88 @@ def main():
         "<Return>",
         send_message
     )
-    # Testing controls
+
+    def close():
+        if voice:
+            stop_event.set()
+        root.destroy()
+
+    def escape(event):
+        if root.attributes("-fullscreen"):
+            root.attributes("-fullscreen", False)
+        else:
+            close()
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    root.bind("<Escape>", escape)
+    root.bind(
+        "<F11>",
+        lambda event: root.attributes("-fullscreen", not root.attributes("-fullscreen")),
+    )
+
+    if voice:
+        def run_voice():
+            try:
+                from taat_voice_assistant import main as start_voice
+
+                start_voice(
+                    on_event=lambda kind, value: voice_events.put((kind, value)),
+                    text_input=text_input,
+                    stop_event=stop_event,
+                    language_input=language_input,
+                )
+            except Exception as error:
+                print(f"Voice dashboard stopped: {error}")
+                voice_events.put(("error", "Voice stopped. Check the terminal, then reopen the dashboard."))
+            finally:
+                voice_events.put(("finished", None))
+
+        state = "standby"
+        playing = False
+
+        def process_voice_events():
+            nonlocal state, playing, voice_finished
+
+            while True:
+                try:
+                    kind, value = voice_events.get_nowait()
+                except Empty:
+                    break
+
+                if kind == "state":
+                    state = value
+                elif kind == "playback":
+                    playing = value
+                elif kind in ("user", "robot"):
+                    conversation.add_message(kind, value)
+                elif kind == "error":
+                    conversation.add_message("robot", value)
+                elif kind == "finished":
+                    voice_finished = True
+                    state, playing = "standby", False
+                    message_entry.config(state="disabled")
+                    send_button.config(state="disabled")
+                    language_control.config(state="disabled")
+
+                expression = "speaking" if playing else state
+                if expression != robot.current_state:
+                    robot.set_expression(expression)
+
+            if not voice_finished:
+                root.after(20, process_voice_events)
+
+        Thread(target=run_voice, daemon=True).start()
+        root.after(0, process_voice_events)
+    else:
+        _add_demo_controls(root, robot, conversation, message_entry)
+
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:
+        close()
+
+
+def _add_demo_controls(root, robot, conversation, message_entry):
     controls = tk.Frame(
         root,
         bg=BG_COLOR
@@ -449,7 +561,6 @@ def main():
     )
 
     # Keyboard testing
-        # Keyboard testing
     for key, state in [
         ("1", "standby"),
         ("2", "listening"),
@@ -463,13 +574,5 @@ def main():
                 if root.focus_get() != message_entry
                 else None
         )
-    root.bind(
-        "<Escape>",
-        lambda event: root.destroy()
-    )
-
-    root.mainloop()
-
-
 if __name__ == "__main__":
     main()

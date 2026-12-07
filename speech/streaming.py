@@ -7,9 +7,24 @@ from intelligence.voice_response import stream_voice_response
 from speech.synthesis import speak
 
 
-def speak_streaming_response(user_input, memory, cancel_event=None):
-    if cancel_event is None:
-        cancel_event = Event()
+class _TurnCancellation:
+    """Cancel a failed turn locally while also honoring session shutdown."""
+
+    def __init__(self, external):
+        self.local = Event()
+        self.external = external
+
+    def is_set(self):
+        return self.local.is_set() or (self.external is not None and self.external.is_set())
+
+    def set(self):
+        self.local.set()
+
+
+def speak_streaming_response(
+    user_input, memory, cancel_event=None, *, on_playback=None, on_reply=None, on_error=None
+):
+    cancel_event = _TurnCancellation(cancel_event)
 
     speech_queue = Queue()
     errors = []
@@ -28,7 +43,9 @@ def speak_streaming_response(user_input, memory, cancel_event=None):
                 continue
 
             try:
-                speak(sentence, cancel_event=cancel_event)
+                played = speak(sentence, cancel_event=cancel_event, on_playback=on_playback)
+                if played is False and not cancel_event.is_set() and on_error is not None:
+                    on_error("Speech was unavailable for part of the reply.")
             except Exception as error:
                 errors.append(error)
                 cancel_event.set()
@@ -42,6 +59,8 @@ def speak_streaming_response(user_input, memory, cancel_event=None):
             on_sentence=enqueue_sentence,
             cancel_event=cancel_event,
         )
+        if answer and not cancel_event.is_set() and on_reply is not None:
+            on_reply(answer)
     except BaseException:
         cancel_event.set()
         raise

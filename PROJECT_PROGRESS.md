@@ -2,22 +2,21 @@
 
 ## Milestone status
 
-Stage 1 implementation and live Windows testing are complete. The minimal `main.py --voice` entry point and Tamil examples fallback passed focused checks. The live checkpoint confirmed typed mode, English voice, and Tamil voice routing on retry. Tamil recognition and answer quality remain limitations. The user approved publishing the reviewed voice checkpoint to `feature/voice-intelligence`. Raspberry Pi 4, dashboard, and rover integration are deferred until class. Facial expression generation stays in scope. Facial recognition and camera-based personal identification are excluded. Teammate implementations will be integrated through reviewed GitHub pull requests.
+Voice Intelligence PR #1 and Dharmini's Facial Dashboard PR #2 are merged into `develop`. The Windows voice checkpoint confirmed typed mode, English voice, and Tamil voice routing on retry. Tamil recognition and answer quality remain limitations. The integrated dashboard is ready for a live bilingual microphone check before Raspberry Pi deployment. Facial expression generation stays in scope. Facial recognition and camera-based personal identification are excluded.
 
 ## Current Git state
 
-- Branch `feature/voice-intelligence` tracks `origin/feature/voice-intelligence` as recorded locally. HEAD is `8435433`, which added resampling, echo cancellation, and reference delay compensation.
-- Stage 1 modules, dependency and launcher edits, and project documentation are in the working tree alongside pre-existing prototype and configuration changes, backups, and test artifacts. No changes are staged.
-- The GitHub branch tips checked for `develop`, `feature/facial-dashboard`, `feature/raspberry-pi`, `feature/rover-hardware`, and `feature/autonomous-movement` all point to the initial commit `6ff8f9b`. GitHub `feature/voice-intelligence` points to `8435433`. The branch inspection did not fetch, switch, merge, commit, or push.
+- Integration work is on `feature/voice-dashboard-integration`. The starting working tree was clean. This branch, local `develop`, and `origin/develop` all pointed to `a633afa`, the PR #2 merge commit. The earlier PR #1 merge `4754e5a` is in its history.
+- The prior voice experiments remain in the existing stash. The user approved the eight-file integration checkpoint for `feature/voice-dashboard-integration`. The pull request target is `develop`.
 
 ## December 7 integration readiness
 
 | Area | Verified in this inspection | Blocker or next check |
 | --- | --- | --- |
-| Voice checkpoint | The accepted voice modules and launcher are in the working tree. `main.py` now defaults to typed mode and offers `--voice`. The reference prototype has pre-existing local edits, including trailing whitespace reported by Git. | Complete the remaining live tests and review the proposed file list before staging. Leave the separate working prototype changes, generated files, local models, private data, and unrelated snapshots outside this checkpoint. |
+| Voice checkpoint | The accepted voice modules and launcher are available in `develop` through PR #1. | Keep generated files, local models, private data, and unrelated prototype snapshots out of the integration checkpoint. |
 | Raspberry Pi 4 | The modular path uses SoundDevice and does not import the older Windows-only playback API. The project has a Windows lockfile but no verified Linux environment or deployment script. | Confirm Pi OS release, 64-bit userspace and CPU architecture, Python version, memory, and audio hardware. Use a Linux virtual environment and verify the selected ARM64 packages, including SoundDevice with system PortAudio, Faster Whisper/CTranslate2/PyAV, Piper, Edge TTS and miniaudio. |
 | Assets and services | The Windows workspace has the Piper ONNX model and companion JSON. Whisper starts with `local_files_only=True`. The modular launcher keeps the Tamil prompt when local examples are unavailable or invalid. The Ollama base URL defaults to loopback. | When Pi work resumes, provision or verify Whisper assets and the Piper model plus JSON outside Git. Verify the configured Ollama model at `/api/tags` and with a real reply, choose a Pi or reachable LAN host, and confirm outbound access for online Saranya synthesis. |
-| Facial dashboard | `dashboard/` contains starter directories. The local tree and matching GitHub branch history expose no `facial_dashboard` implementation. | Locate the teammate's source or authoritative branch before creating or replacing UI work. Connect real state and transcript events. Keep widget changes on the UI thread and use a queue or equivalent handoff between the UI and voice workers. |
+| Facial dashboard | Dharmini's implementation is available under `facial_dashboard/` through PR #2. The integrated dashboard runs the voice worker separately from Tk and receives lifecycle and transcript events through a queue. | Verify the face, conversation panel, and microphone together in a live English and Tamil session. |
 | Rover and original Phase 5 checklist | No rover firmware, wiring diagram, Pi-to-ESP32 implementation, or numbered Phase 5.1–5.9 checklist was found in the inspected materials. Individual task completion remains unverified. | Obtain the task list, source, board and motor driver models, wiring and power details, and protocol definition. Verify emergency stop, startup motor disable, and the watchdog before powered movement. |
 
 The dashboard acceptance list includes Standby, Listening, Thinking, Speaking, Happy, Concerned, automatic blinking, eye movement, mouth animation tied to actual playback, live English and Tamil conversation display, text input, and fullscreen display. Use explicit app events for state changes and queue text input to the conversation path. Facial recognition and camera-based personal identification remain out of scope.
@@ -26,7 +25,7 @@ The Pi coordinates the application and a dedicated, validated rover interface. T
 
 ## Existing features confirmed in source
 
-- `main.py` defaults to the typed app. It checks Ollama for the configured model, keeps up to ten recent exchanges, and supports `clear` and `exit`. `--voice` loads the existing modular launcher only when requested.
+- `main.py` defaults to the typed app. It checks Ollama for the configured model, keeps up to ten recent exchanges, and supports `clear` and `exit`. `--voice` loads the standalone voice launcher, and `--dashboard` starts the voice launcher with the facial expression dashboard.
 - The voice prototype uses microphone capture and Silero voice activity detection to start recording when it hears speech and stop after silence. Faster Whisper uses automatic language detection by default and supports a language override. It logs the detected language and confidence.
 - The reference voice prototype keeps up to five exchanges and speaks a complete reply. The modular voice launcher uses `ConversationMemory` with the same five-exchange limit and streams replies into a queue for sentence-by-sentence playback. Both voice paths use a multilingual Ollama prompt and add up to four local examples for Tamil-script input.
 - Playback stops when it receives a cancellation signal. The modular streaming helper discards pending speech and leaves prior conversation history intact when cancelled.
@@ -45,6 +44,16 @@ The Pi coordinates the application and a dedicated, validated rover interface. T
 The untracked `audio/multilingual_tts.py` is an alternate implementation. It uses PyAV and maps Tamil to `ta-LK-KumarNeural` and Sinhala to `si-LK-SameeraNeural`. The current prototype uses the Saranya path described above. Keep that path as the integration baseline.
 
 ## Test evidence and performance
+
+### Voice and dashboard integration
+
+- The original standalone dashboard opened and ran its Tk event loop. The original standalone voice launcher initialized the installed Silero VAD, Whisper Base, and Piper models and then exited at a controlled break before microphone input.
+- The integrated Tk window passed a scripted check with mocked microphone, Ollama, and audio output. It covered “Hey TAAT,” English and Tamil transcripts, sentence order, standby, queued dashboard text input with shared memory, recovery from a failed reply, and shutdown. The test verified that Tk updates ran on the UI thread.
+- Focused checks verified the default typed CLI and `--voice` dispatch. For both Piper and Saranya routing, the playback event started when the first PCM audio block was submitted and stopped when the mocked output stream closed.
+- Live dashboard smoke tests sent typed English and Tamil prompts to local Ollama. Both replies appeared in the panel, played through SoundDevice, and returned the face to listening. For English, Ollama took 26.10 s to first token and 26.32 s total, and Piper synthesis took 2.39 s. For Tamil, Ollama took 18.69 s to first token and 20.82 s total, and Saranya synthesized two chunks in 5.50 s and 2.33 s. The integrated live microphone check still needs a user to speak the wake phrase and both languages.
+- The user approved the dashboard behavior in live use and reported poor Tamil speech capture. The supplied automatic-mode log showed an English classification at 61.72% and a repetitive English transcript. It did not establish whether the microphone clipped the original speech. Added a dashboard Speech input selector for Auto, English, and Tamil so the user can compare the same Tamil utterance in Auto and Tamil mode. The selected language applies to conversation transcription, and the wake phrase still uses English. The existing model, microphone settings, and VAD thresholds were retained.
+- A real Tk selector check with a simulated recognizer verified switching from Auto to Tamil and back, and confirmed that the standalone voice setting and English wake configuration are preserved. Ctrl+C now uses the dashboard's normal shutdown path. Live Tamil transcription with the new selector remains to be verified.
+- On Windows, run `.\.venv\Scripts\python.exe -X utf8 .\main.py --dashboard` for the integrated app. Set `$env:TAAT_STT_LANGUAGE = "auto"` first if the terminal has a language override. Use F11 for fullscreen and Esc to leave fullscreen or close the window. The standalone dashboard remains available through `python -m facial_dashboard.dashboard`.
 
 - **Project-reported successes:** Automatic recording, voice activity detection, Faster Whisper recognition, English and Tamil language detection, Tamil AI replies, offline English Piper speech, and Sri Lankan Tamil audio generation and playback. Cancellation was reported as implemented in the prototype. The notes give no measured cancellation latency or integrated voice interruption result.
 - **Confirmed during inspection:** The code paths above are present. Local Piper model and configuration files and generated Tamil audio files were present. The audio files were neither played nor regenerated during this task.
@@ -138,7 +147,7 @@ These results were observed during the prior ChatGPT development conversation an
 | Sentence-by-sentence response streaming | Completed | A live English reply began playing while Ollama was still generating text. Playback used multiple queued chunks. Spoken formatting is tracked under text-to-speech quality. |
 | Standby and automatic reactivation | Completed | Live tests showed spoken standby, idle timeout, and wake-phrase reactivation without restarting the process. |
 | Typed and voice modes in `main.py` | Completed | Both modes launched successfully in the live checkpoint. Tamil routing worked on retry and answer quality remains an open voice reliability issue. |
-| Animated facial expression dashboard | Pending | `dashboard/` has empty `static` and `templates` directories in this checkout. Plan a face driven by assistant state, such as listening, thinking, and speaking. |
+| Animated facial expression dashboard | Partially Completed | The dashboard is connected to actual voice and transcript events. Focused checks and live English and Tamil dashboard-text smoke tests passed. A live bilingual microphone test remains open. |
 | Raspberry Pi deployment | Pending | The README names Raspberry Pi as the target. No deployment or on-device test evidence was found in this checkout. |
 | ESP32 and rover integration | Pending | The README lists rover hardware integration. No firmware or live assistant-to-rover link was found in this checkout. |
 | Final system integration and testing | Pending | Stage 1 tested the Windows voice launcher. Final verification will cover both application modes, the dashboard, and the hardware together. |
@@ -149,9 +158,10 @@ These results were observed during the prior ChatGPT development conversation an
 
 | Milestone | Next work and verification |
 | --- | --- |
-| Now · Voice checkpoint | Review the live results and known Tamil recognition and answer-quality limitation. Publish the explicit file list to `feature/voice-intelligence` after approval. Keep the checkpoint separate from `main`. |
-| Deferred until class · Raspberry Pi 4 bring-up | Identify the OS and hardware, establish a compatible Linux environment, and test audio capture and playback with motors disabled. Verify model assets, Ollama, Piper offline, and Saranya online, then repeat the short bilingual smoke test on the Pi. |
-| Deferred until class · Dashboard and rover | Recover and inspect teammate source, then integrate through reviewed GitHub pull requests. Connect and test dashboard events and controls. Audit the original Phase 5.1–5.9 tasks, then verify Pi-to-ESP32 communication and safety behavior with motors disabled. Power, wiring, emergency stop, and watchdog must be verified before movement. |
+| Complete · Voice checkpoint | PR #1 merged Voice Intelligence into `develop`. Carry the existing Tamil recognition and answer-quality limitations into integration testing. |
+| Now · Voice and facial dashboard integration | Verify the integrated Windows launcher with wake, one English and one Tamil turn, standby, and dashboard text input. Review the integration through its own pull request. |
+| On hold · Raspberry Pi 4 bring-up | Wait for Abigayil to join the deployment. When the team resumes, identify the OS and hardware, establish a compatible Linux environment, and test audio capture and playback with motors disabled. Verify model assets, Ollama, Piper offline, and Saranya online, then test the integrated app on the Pi. |
+| Later · ESP32 rover | Audit Phase 5.1–5.9 and verify Pi-to-ESP32 communication and safety behavior with motors disabled. Power, wiring, emergency stop, and watchdog must be verified before movement. |
 | Deferred · Voice reliability and speed | Keep advanced interruption, echo handling, recognition improvements, speech formatting, and speed optimization in scope. Use the existing test evidence as a baseline and track real audible response timings when work resumes. |
 | Final · System integration and testing | Run the approved end-to-end checklist on the target hardware. Record each result, retest fixes, and prepare the final Git checkpoint for approval. |
 
@@ -184,3 +194,7 @@ For each remaining task, log the task, actual development and manual test time w
 | Voice entry point and checkpoint preparation | Added `--voice` and optional Tamil examples, passed focused checks, and reviewed the modified and untracked file list. Live tests and Git approval are pending. |
 | Voice checkpoint live testing | Recorded the passed typed and English voice checks and the Tamil recognition failure followed by successful Tamil routing on retry. Tamil answer quality remains open. |
 | Voice checkpoint approval | User approved the reviewed 12-file checkpoint for commit and push to `feature/voice-intelligence`. No merge was approved. |
+| Dashboard integration baseline | Verified Voice Intelligence PR #1 (`4754e5a`) and Facial Dashboard PR #2 (`a633afa`) in local and remote-tracking `develop`. The integration branch was clean and the existing stash was preserved. |
+| Voice and facial dashboard integration | Added `--dashboard`, real lifecycle and transcript events, queued text input, fullscreen, and worker shutdown. Standalone startup, focused integration checks, and live dashboard text-to-speech tests in English and Tamil passed. |
+| Dashboard microphone follow-up | Recorded the user's Tamil recognition issue, added an optional input-language selector, and verified its wiring and Ctrl+C shutdown. |
+| Raspberry Pi deployment handoff | The user reported that Abigayil finished her separate facial-recognition function and asked to wait for her before deployment. Her implementation was not reviewed during this update. The current voice-and-dashboard build scope still excludes facial recognition. |

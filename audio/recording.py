@@ -27,7 +27,7 @@ def load_voice_activity_detector():
     return get_vad_model()
 
 
-def record_speech(timeout=None):
+def record_speech(timeout=None, *, stop_event=None, text_pending=None, on_listening=None):
     vad_model = load_voice_activity_detector()
     audio_history = np.zeros(0, dtype=np.float32)
     pre_buffer = deque(maxlen=5)
@@ -47,7 +47,14 @@ def record_speech(timeout=None):
         device=MIC_DEVICE,
         blocksize=BLOCK_SIZE,
     ) as stream:
+        if on_listening is not None:
+            on_listening()
+
         while True:
+            if stop_event is not None and stop_event.is_set():
+                return None, 0.0
+            if not speaking and text_pending is not None and text_pending():
+                return None, 0.0
             if not speaking and timeout is not None:
                 if time.monotonic() - wait_started >= timeout:
                     return None, 0.0
