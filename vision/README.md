@@ -1,4 +1,4 @@
-﻿# TAAT Care - Computer Vision Module
+# TAAT Care - Computer Vision Module
 
 ## Overview
 
