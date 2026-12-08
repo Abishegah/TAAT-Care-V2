@@ -1,8 +1,8 @@
+
 import cv2
 import time
 
-from secure_storage import PROFILE_DIR, encrypt_data
-
+from profile_storage import save_profile
 
 SAMPLE_COUNT = 30
 SAMPLE_INTERVAL = 0.5
@@ -24,29 +24,31 @@ def register_face():
         return
 
     print("\nPrivacy Notice:")
-    print("Your face samples will be used for recognition.")
+    print("Your face samples will be stored locally.")
+    print("Samples will be encrypted before storage.")
     print("Registration is voluntary.")
-    print("This test keeps samples temporarily in memory.")
-    print("No face samples will be saved to disk.")
+    print("You can request deletion of your profile.")
+    print("Your samples will not be uploaded to GitHub.")
+    print("Only register your own face.")
 
     consent = input(
         "\nDo you consent to face registration? (yes/no): "
     ).strip().lower()
 
     if consent != "yes":
-        print("Consent not provided. Registration cancelled.")
+        print("Consent not provided.")
+        print("Registration cancelled.")
         return
 
-    print("Consent accepted.")
-
     if face_detector.empty():
-        print("Error: Face detection model could not be loaded.")
+        print("Error: Face detection model not loaded.")
         return
 
     camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
 
     samples = []
     last_capture = 0
+    window_name = "TAAT Care - Face Registration"
 
     try:
 
@@ -56,15 +58,15 @@ def register_face():
 
         print("Camera opened successfully.")
         print("Keep only your face in front of the camera.")
-        print("Press Q to cancel.")
+        print("Press Q or Esc to cancel.")
 
         while len(samples) < SAMPLE_COUNT:
 
             success, frame = camera.read()
 
-            if not success:
+            if not success or frame is None:
                 print("Error: Could not read camera frame.")
-                break
+                return
 
             gray = cv2.cvtColor(
                 frame,
@@ -115,7 +117,7 @@ def register_face():
                         f"{len(samples)}/{SAMPLE_COUNT}"
                     )
 
-            for (x, y, w, h) in faces:
+            for x, y, w, h in faces:
 
                 cv2.rectangle(
                     frame,
@@ -145,24 +147,51 @@ def register_face():
                 2
             )
 
-            cv2.imshow(
-                "TAAT Care - Face Registration",
-                frame
-            )
+            cv2.imshow(window_name, frame)
 
-            if cv2.waitKey(1) & 0xFF == ord("q"):
+            key = cv2.waitKey(1) & 0xFF
+
+            if key in (ord("q"), ord("Q"), 27):
                 print("Registration cancelled.")
                 return
 
-        if len(samples) == SAMPLE_COUNT:
+            if cv2.getWindowProperty(
+                window_name,
+                cv2.WND_PROP_VISIBLE
+            ) < 1:
+                print("Registration cancelled.")
+                return
 
-            print("\nFace sample collection completed.")
-            print(f"Total samples: {len(samples)}")
-            print("No samples saved to disk.")
+        camera.release()
+        cv2.destroyAllWindows()
 
-        else:
+        print("\nFace sample collection completed.")
+        print(f"Total samples: {len(samples)}")
 
-            print("Face sample collection incomplete.")
+        confirmation = input(
+            "Save encrypted face profile? (yes/no): "
+        ).strip().lower()
+
+        if confirmation != "yes":
+            print("Profile not saved.")
+            return
+
+        profile_id = save_profile(
+            name,
+            True,
+            samples
+        )
+
+        print("\nRegistration successful.")
+        print("Encrypted profile saved: True")
+        print("Profile ID:", profile_id)
+        print("Keep this ID for profile deletion.")
+
+    except KeyboardInterrupt:
+        print("\nRegistration cancelled.")
+
+    except Exception as error:
+        print("Registration failed:", error)
 
     finally:
 
