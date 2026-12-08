@@ -1,34 +1,120 @@
-# Computer vision checkpoint
+﻿# TAAT Care - Computer Vision Module
 
-This standalone checkpoint begins Phase 3 with a camera probe and a live preview that draws a box around each detected frontal face. OpenCV supplies the bundled detector. Video is processed locally and frames are discarded. Enrollment, identity matching, unknown-person handling, personalized greetings, profile storage, and tracking are later work.
+## Overview
 
-## Set up on Windows
+The Computer Vision module provides camera access, human face
+detection, consent-based face sample collection, and encrypted
+local profile storage foundations for the TAAT Care robot.
 
-From the repository root on `feature/computer-vision`, create a separate Python environment for vision. This keeps the voice environment intact.
+## Current Development Environment
+
+- Windows
+- Python 3.13
+- OpenCV Contrib
+- NumPy
+- Cryptography
+- Keyring
+
+## Installation
+
+From the project root directory:
 
 ```powershell
-py -3.13 -m venv .venv-vision
-.\.venv-vision\Scripts\python.exe -m pip install -r .\requirements-vision.txt
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-vision.txt
 ```
 
-## Test one step at a time
+## Module Structure
 
-1. Check that OpenCV can open the camera and read a frame. The command prints the frame dimensions and closes the camera.
+| File                 | Purpose                              |
+| -------------------- | ------------------------------------ |
+| camera_test.py       | Camera functionality testing         |
+| face_detection.py    | Live human face detection            |
+| face_registration.py | Consent-based face sample collection |
+| secure_storage.py    | Encryption and key management        |
+| profile_storage.py   | Encrypted profile metadata storage   |
+| profile_deletion.py  | Local profile deletion               |
+| storage_test.py      | Secure storage verification          |
 
-   ```powershell
-   .\.venv-vision\Scripts\python.exe -m vision.face_detection --camera 0 --probe
-   ```
+## Camera Probe
 
-2. If the probe succeeds, start the preview.
+```powershell
+python -m vision.face_detection --camera 0 --probe
+```
 
-   ```powershell
-   .\.venv-vision\Scripts\python.exe -m vision.face_detection --camera 0
-   ```
+## Live Face Detection
 
-3. In steady light, have a consenting volunteer face the camera. Check that a box appears and disappears when they step aside. Press **Q** or **Esc** in the preview, then run the probe again to check that the camera was released.
+```powershell
+python -m vision.face_detection --camera 0
+```
 
-If camera 0 fails, check Windows camera permissions and close other apps using the camera. For a second connected camera, try `--camera 1`.
+Press Q or Esc to exit.
 
-## Verification record
+## Face Registration
 
-On December 7, 2026, the Windows check used Python 3.13.3 and OpenCV 4.14. The module compiled, the bundled detector loaded, and a blank frame produced no detections. Mocked probes verified a successful read, a missing frame, and an unavailable camera, including release in each case. A live probe read a 640 × 480 frame from camera 0. The preview still needs a live check with a consenting volunteer.
+```powershell
+python vision/face_registration.py
+```
+
+Registration requires explicit user consent.
+The current implementation collects 30 temporary face samples.
+Multiple-face detection pauses sample collection.
+Face samples are not currently saved permanently.
+
+## Secure Storage Tests
+
+```powershell
+python vision/secure_storage.py
+python vision/storage_test.py
+```
+
+## Profile Storage Test
+
+```powershell
+python vision/profile_storage.py
+```
+
+This command creates an encrypted dummy profile.
+
+## Profile Deletion
+
+```powershell
+python vision/profile_deletion.py
+```
+
+Enter the profile ID and confirm deletion.
+
+## Privacy and Security
+
+- Explicit user consent is required.
+- Profile metadata is encrypted using Fernet.
+- Encryption keys are stored using Windows Credential Manager.
+- Profile files are stored outside the Git repository.
+- Biometric data and encryption keys must never be committed.
+- Profile deletion requires confirmation.
+
+Windows storage location:
+
+`%LOCALAPPDATA%\TAAT-Care\profiles`
+
+## Development Status
+
+- [x] Camera installation and testing on Windows
+- [x] OpenCV integration
+- [x] Human face detection
+- [ ] Face registration - temporary collection verified
+- [ ] Known person recognition
+- [ ] Unknown person handling
+- [ ] Personalized voice greetings
+- [ ] Secure face profile storage - metadata storage verified
+- [ ] Face tracking
+
+## Deployment Limitations
+
+The current implementation has been tested on Windows.
+Raspberry Pi camera integration, dependency compatibility,
+and Linux encryption key management require further testing.
+
+Profile deletion currently removes the encrypted file.
+It does not guarantee secure physical data erasure.
