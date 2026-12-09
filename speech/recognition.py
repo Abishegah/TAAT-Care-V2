@@ -20,16 +20,17 @@ def load_whisper_model():
     )
 
 
-def transcribe_speech(recorded_audio, *, wake_mode=False):
+def transcribe_speech(recorded_audio, *, wake_mode=False, language=None):
     whisper_model = load_whisper_model()
-    language = os.getenv("TAAT_STT_LANGUAGE", "auto")
-    if language == "auto":
-        language = None
+    if language is None:
+        language = os.getenv("TAAT_STT_LANGUAGE", "auto")
 
     initial_prompt = None
     if wake_mode:
         language = "en"
         initial_prompt = "Hey TAAT. TAAT is a robot name."
+    elif language == "auto":
+        language = None
 
     print("Recognizing your speech...")
     start_time = time.perf_counter()
@@ -44,7 +45,10 @@ def transcribe_speech(recorded_audio, *, wake_mode=False):
     )
 
     user_input = " ".join(segment.text for segment in segments).strip()
-    print(f"Detected language: {info.language}")
-    print(f"Language confidence: {info.language_probability:.2%}")
+    if language is None:
+        print(f"Detected language: {info.language}")
+        print(f"Language confidence: {info.language_probability:.2%}")
+    else:
+        print(f"Recognition language (selected): {language}")
     print(f"Transcription time: {time.perf_counter() - start_time:.2f} seconds")
     return user_input

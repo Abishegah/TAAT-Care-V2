@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from platform import system
 
 import keyring
 from cryptography.fernet import Fernet
@@ -8,17 +9,31 @@ from cryptography.fernet import Fernet
 SERVICE_NAME = "TAAT-Care"
 KEY_NAME = "profile-encryption-key"
 
-PROFILE_DIR = (
-    Path(os.environ["LOCALAPPDATA"])
-    / "TAAT-Care"
-    / "profiles"
-)
+def profile_directory():
+    if system() == "Windows":
+        base = os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+    else:
+        base = os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(base) / "TAAT-Care" / "profiles"
+
+
+PROFILE_DIR = profile_directory()
+
+
+def profile_keyring():
+    if system() == "Linux":
+        from keyring.backends.SecretService import Keyring
+
+        # Require the desktop's secure service even if a fallback is installed.
+        return Keyring()
+    return keyring
 
 
 def get_encryption_key():
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
 
-    key = keyring.get_password(SERVICE_NAME, KEY_NAME)
+    store = profile_keyring()
+    key = store.get_password(SERVICE_NAME, KEY_NAME)
 
     if key is None:
         if any(PROFILE_DIR.iterdir()):
@@ -28,9 +43,9 @@ def get_encryption_key():
 
         key = Fernet.generate_key().decode("ascii")
 
-        keyring.set_password(SERVICE_NAME, KEY_NAME, key)
+        store.set_password(SERVICE_NAME, KEY_NAME, key)
 
-        if keyring.get_password(SERVICE_NAME, KEY_NAME) != key:
+        if store.get_password(SERVICE_NAME, KEY_NAME) != key:
             raise RuntimeError("Key storage verification failed.")
 
     return key.encode("ascii")

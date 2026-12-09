@@ -60,12 +60,12 @@ def _write_tamil_wav(text, cancel_event):
     return True
 
 
-def speak(text, cancel_event=None):
+def speak(text, cancel_event=None, *, on_playback=None, offline=False):
     if cancel_event is not None and cancel_event.is_set():
         return False
 
     start = time.perf_counter()
-    if any("\u0B80" <= char <= "\u0BFF" for char in text):
+    if not offline and any("\u0B80" <= char <= "\u0BFF" for char in text):
         print("Voice engine: Sri Lankan Tamil - Saranya")
         try:
             if not _write_tamil_wav(text, cancel_event):
@@ -83,30 +83,40 @@ def speak(text, cancel_event=None):
     if cancel_event is not None and cancel_event.is_set():
         return False
 
-    print("TAAT is speaking...")
+    playing = False
     with wave.open(str(AUDIO_FILE), "rb") as wav_file:
         sample_rate = wav_file.getframerate()
         if wav_file.getsampwidth() != 2:
             raise ValueError("Expected 16-bit WAV audio.")
 
         block_frames = max(1, int(sample_rate * 0.02))
-        with sd.RawOutputStream(
-            samplerate=sample_rate,
-            channels=wav_file.getnchannels(),
-            dtype="int16",
-            blocksize=block_frames,
-            latency="low",
-        ) as stream:
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    stream.abort()
-                    print("Playback interrupted.")
-                    return False
+        try:
+            with sd.RawOutputStream(
+                samplerate=sample_rate,
+                channels=wav_file.getnchannels(),
+                dtype="int16",
+                blocksize=block_frames,
+                latency="low",
+            ) as stream:
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        stream.abort()
+                        print("Playback interrupted.")
+                        return False
 
-                audio = wav_file.readframes(block_frames)
-                if not audio:
-                    break
-                stream.write(audio)
+                    audio = wav_file.readframes(block_frames)
+                    if not audio:
+                        break
+
+                    if not playing:
+                        playing = True
+                        print("TAAT is speaking...")
+                        if on_playback is not None:
+                            on_playback(True)
+                    stream.write(audio)
+        finally:
+            if playing and on_playback is not None:
+                on_playback(False)
 
     print("Playback completed.")
     return True

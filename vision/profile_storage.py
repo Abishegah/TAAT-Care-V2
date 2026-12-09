@@ -6,11 +6,10 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from secure_storage import (
-    PROFILE_DIR,
-    encrypt_data,
-    decrypt_data
-)
+if __package__:
+    from .secure_storage import PROFILE_DIR, encrypt_data, decrypt_data
+else:
+    from secure_storage import PROFILE_DIR, encrypt_data, decrypt_data
 
 SAMPLE_COUNT = 30
 SAMPLE_SHAPE = (200, 200)
