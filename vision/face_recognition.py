@@ -2,11 +2,16 @@ import cv2
 import numpy as np
 import platform
 
-from secure_storage import PROFILE_DIR
-from profile_storage import load_profile, load_samples
+if __package__:
+    from .secure_storage import PROFILE_DIR
+    from .profile_storage import load_profile, load_samples
+else:
+    from secure_storage import PROFILE_DIR
+    from profile_storage import load_profile, load_samples
 
 
 MATCH_THRESHOLD = 60.0
+MIN_IDENTITY_MARGIN = 8.0
 FACE_SIZE = (200, 200)
 
 
@@ -20,6 +25,7 @@ class FaceRecognizer:
 
         self.known_people = {}
         self.trained = False
+        self.on_scores = None
 
         self.face_detector = cv2.CascadeClassifier(
             cv2.data.haarcascades
@@ -43,7 +49,8 @@ class FaceRecognizer:
 
         PROFILE_DIR.mkdir(
             parents=True,
-            exist_ok=True
+            exist_ok=True,
+            mode=0o700,
         )
 
         for profile_file in sorted(
@@ -115,13 +122,25 @@ class FaceRecognizer:
             FACE_SIZE
         )
 
-        label, distance = self.recognizer.predict(
-            face_sample
+        collector = cv2.face.StandardCollector_create()
+        self.recognizer.predict_collect(face_sample, collector)
+        results = collector.getResults(True)
+        if self.on_scores is not None:
+            self.on_scores(results)
+        if not results:
+            return "Unknown", None
+
+        label, distance = results[0]
+        # Compare with a different person, not another sample of the best match.
+        runner_up = next(
+            (score for other_label, score in results if other_label != label),
+            float("inf"),
         )
 
         if (
             distance <= MATCH_THRESHOLD
             and label in self.known_people
+            and runner_up - distance >= MIN_IDENTITY_MARGIN
         ):
 
             return (

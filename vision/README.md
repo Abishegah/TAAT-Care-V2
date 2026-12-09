@@ -549,3 +549,7 @@ python -m vision.face_registration --camera 0 --backend picamera2
 ```
 
 The laptop camera probe passed. The Picamera2 adapter was tested with a simulated device. Actual Pi Camera Module capture, secure keyring access, and enrollment require an on-device check.
+
+## Experimental recognition status
+
+The recognizer is implemented, but live validation is incomplete. Tests recorded wrong identity matches between enrolled people, missed and extra face detections, and false identifications of an unregistered volunteer. A higher margin rejected a recorded wrong match and also rejected some genuine matches. No new threshold was adopted. Recognition remains an explicitly selected local experiment. The standalone diagnostic shows anonymous scores and does not save images.
