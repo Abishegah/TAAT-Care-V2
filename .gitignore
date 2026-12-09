@@ -22,6 +22,7 @@ data/
 database/
 uploads/
 profiles/
+*.enc
 recordings/
 *.db
 *.sqlite
@@ -44,6 +45,10 @@ models/
 
 # Generated logs and audio recordings
 logs/
+taat-vision-*.jsonl
+taat-vision-*.txt
+taat-vision-*.csv
+TAAT-Care-Pi-4-*.zip
 *.log
 *.wav
 *.mp3
