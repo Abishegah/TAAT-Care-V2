@@ -1,6 +1,7 @@
 import re
 from queue import Empty
 from threading import Event
+from time import monotonic
 
 import requests
 from sounddevice import PortAudioError
@@ -89,13 +90,14 @@ def normalize_command(text):
 
 
 class _VoiceSession:
-    def __init__(self, on_event, text_input, stop_event, language_input=None):
+    def __init__(self, on_event, text_input, stop_event, language_input=None, greeting=None):
         self.on_event = on_event
         self.text_input = text_input
         self.stop_event = stop_event if stop_event is not None else Event()
         self.memory = ConversationMemory(max_exchanges=MAX_HISTORY_TURNS)
         self.language_input = language_input
         self.language = None
+        self.greeting = greeting
 
     def emit(self, kind, value):
         if self.on_event is not None:
@@ -125,10 +127,12 @@ class _VoiceSession:
             except Empty:
                 return transcribe_speech(recorded_audio, language=self.language)
 
-    def _say(self, text):
-        print("TAAT:", text)
+    def _say(self, text, *, private=False):
+        print("TAAT:", "[Name-based greeting]" if private else text)
         self.emit("robot", text)
-        if not speak(text, cancel_event=self.stop_event, on_playback=self._playback):
+        if not speak(
+            text, cancel_event=self.stop_event, on_playback=self._playback, offline=private
+        ):
             if not self.stop_event.is_set():
                 self.emit("error", "Speech playback was unavailable.")
         self.stop_event.wait(0.5)
@@ -138,12 +142,13 @@ class _VoiceSession:
         print("\nSTANDBY: Say Hey TAAT")
 
         while not self.stop_event.is_set() and not self._text_pending():
-            recorded_audio, _ = record_speech(
+            recorded_audio, duration = record_speech(
                 stop_event=self.stop_event, text_pending=self._text_pending
             )
             if recorded_audio is None or self.stop_event.is_set():
                 break
 
+            wake_started_at = monotonic() - duration
             text = transcribe_speech(recorded_audio, wake_mode=True)
             if not text:
                 continue
@@ -151,15 +156,16 @@ class _VoiceSession:
             print("Heard:", text)
             if is_wake_phrase(text):
                 print("WAKE WORD DETECTED: Hey TAAT")
-                return True
+                return wake_started_at
 
             print("Wake phrase rejected.")
 
-        return False
+        return None
 
-    def active_conversation(self, wake_detected):
-        if wake_detected:
-            self._say("Hello! I'm TAAT. How can I help you?")
+    def active_conversation(self, wake_started_at):
+        if wake_started_at is not None:
+            greeting = self.greeting(wake_started_at) if self.greeting is not None else None
+            self._say(greeting or "Hello! I'm TAAT. How can I help you?", private=bool(greeting))
 
         print("\nACTIVE CONVERSATION MODE")
         while not self.stop_event.is_set():
@@ -214,11 +220,11 @@ class _VoiceSession:
                 self.emit("error", "TAAT did not finish the reply. Please try again.")
 
 
-def main(*, on_event=None, text_input=None, stop_event=None, language_input=None):
+def main(*, on_event=None, text_input=None, stop_event=None, language_input=None, greeting=None):
     load_voice_activity_detector()
     load_whisper_model()
     load_piper_voice()
-    session = _VoiceSession(on_event, text_input, stop_event, language_input)
+    session = _VoiceSession(on_event, text_input, stop_event, language_input, greeting)
     print("==============================")
     print("TAAT CARE V2 - VOICE ASSISTANT")
     print("==============================")
@@ -228,12 +234,12 @@ def main(*, on_event=None, text_input=None, stop_event=None, language_input=None
 
     try:
         while not session.stop_event.is_set():
-            wake_detected = session.wait_for_wake_word()
+            wake_started_at = session.wait_for_wake_word()
             if session.stop_event.is_set():
                 break
 
             try:
-                session.active_conversation(wake_detected)
+                session.active_conversation(wake_started_at)
             except (requests.RequestException, PortAudioError, OSError, RuntimeError, ValueError) as error:
                 print(f"Voice turn failed: {error}")
                 session.emit("error", "Voice turn failed. Say Hey TAAT to try again.")

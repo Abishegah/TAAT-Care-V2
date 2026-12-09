@@ -283,7 +283,8 @@ class RobotFace(tk.Canvas):
         self.mouth_job = self.after(160 if self.compact else 120, self.animate_mouth)
 
 
-def main(*, voice=False, size=None, fullscreen=False, face_only=False):
+def main(*, voice=False, size=None, fullscreen=False, face_only=False,
+         camera_index=None, camera_backend="opencv", vision_trace=None):
 
     root = tk.Tk()
     root.title("TAAT Care - Interactive Dashboard")
@@ -468,6 +469,13 @@ def main(*, voice=False, size=None, fullscreen=False, face_only=False):
 
     toolbar = tk.Frame(root, bg=BG_COLOR)
     toolbar.pack(side="bottom", fill="x", before=input_frame, padx=10, pady=(0, 4))
+    vision_presence = None
+    if voice and camera_index is not None:
+        from vision.dashboard_camera import DashboardPresence, watch_camera
+
+        vision_presence = DashboardPresence(vision_trace)
+        camera_status = tk.Label(root, text="Starting camera…", bg=BG_COLOR, fg=FACE_COLOR)
+        camera_status.pack(side="bottom", before=input_frame)
 
     def toggle_face_only():
         nonlocal face_only
@@ -574,6 +582,7 @@ def main(*, voice=False, size=None, fullscreen=False, face_only=False):
                     text_input=text_input,
                     stop_event=stop_event,
                     language_input=language_input,
+                    greeting=vision_presence.greeting if vision_presence is not None else None,
                 )
             except Exception as error:
                 print(f"Voice dashboard stopped: {error}")
@@ -601,6 +610,8 @@ def main(*, voice=False, size=None, fullscreen=False, face_only=False):
                     conversation.add_message(kind, value)
                 elif kind == "error":
                     conversation.add_message("robot", value)
+                elif kind == "camera" and vision_presence is not None:
+                    camera_status.configure(text=value)
                 elif kind == "finished":
                     voice_finished = True
                     state, playing = "standby", False
@@ -612,9 +623,18 @@ def main(*, voice=False, size=None, fullscreen=False, face_only=False):
                 if expression != robot.current_state:
                     robot.set_expression(expression)
 
-            if not voice_finished:
+            if not voice_finished or vision_presence is not None:
                 root.after(20, process_voice_events)
 
+        if vision_presence is not None:
+            workers.append(Thread(
+                target=watch_camera,
+                args=(camera_index, vision_presence,
+                      lambda status: voice_events.put(("camera", status)), stop_event),
+                kwargs={"backend": camera_backend},
+                name="TAAT camera",
+                daemon=False,
+            ))
         workers.append(Thread(target=run_voice, name="TAAT voice", daemon=False))
         root.after(0, process_voice_events)
     else:

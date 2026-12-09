@@ -60,12 +60,12 @@ def _write_tamil_wav(text, cancel_event):
     return True
 
 
-def speak(text, cancel_event=None, *, on_playback=None):
+def speak(text, cancel_event=None, *, on_playback=None, offline=False):
     if cancel_event is not None and cancel_event.is_set():
         return False
 
     start = time.perf_counter()
-    if any("\u0B80" <= char <= "\u0BFF" for char in text):
+    if not offline and any("\u0B80" <= char <= "\u0BFF" for char in text):
         print("Voice engine: Sri Lankan Tamil - Saranya")
         try:
             if not _write_tamil_wav(text, cancel_event):

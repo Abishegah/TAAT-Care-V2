@@ -553,3 +553,18 @@ The laptop camera probe passed. The Picamera2 adapter was tested with a simulate
 ## Experimental recognition status
 
 The recognizer is implemented, but live validation is incomplete. Tests recorded wrong identity matches between enrolled people, missed and extra face detections, and false identifications of an unregistered volunteer. A higher margin rejected a recorded wrong match and also rejected some genuine matches. No new threshold was adopted. Recognition remains an explicitly selected local experiment. The standalone diagnostic shows anonymous scores and does not save images.
+
+## Integrated laptop test
+
+Use this opt-in command for controlled experiments. Live tests have produced wrong names and generic greetings for enrolled volunteers.
+
+With the vision dependencies available to the app's Python environment, close any running camera preview or dashboard before registration. The volunteer should enter their chosen display name and answer the consent and encrypted-save prompts themselves. The tool collects 30 face samples, and Q or Esc cancels capture.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m vision.face_registration --camera 0
+.\.venv\Scripts\python.exe -X utf8 .\main.py --dashboard --dashboard-size 480x320 --vision
+```
+
+In the dashboard, wait for **Camera: recognized**, then say **Hey TAAT**. Expect a personalized greeting through local Piper. With no face or only an unenrolled face, wake again and expect the generic greeting. The dashboard must be restarted after enrollment or deletion to refresh the recognition model. Keep the profile ID local for `python vision/profile_deletion.py` and remove the test profile if the volunteer asks.
+
+The experimental CSI dashboard command is `python main.py --dashboard --fullscreen --vision 0 --vision-backend picamera2`. Raspberry Pi hardware and Linux keyring checks remain pending.
