@@ -1,72 +1,32 @@
-from full_voice_conversation_test import speak_streaming_response
-
-import time
 import re
-import numpy as np
-import sounddevice as sd
+from queue import Empty
+from threading import Event
+from time import monotonic
 
-from scipy.signal import resample_poly
-from openwakeword.model import Model
+import requests
+from sounddevice import PortAudioError
 
-from full_voice_conversation_test import record_speech
+from audio.recording import load_voice_activity_detector, record_speech
+from config import CONVERSATION_TIMEOUT, MAX_HISTORY_TURNS
+from intelligence.conversation_memory import ConversationMemory
+from speech.recognition import load_whisper_model, transcribe_speech
+from speech.streaming import speak_streaming_response
+from speech.synthesis import load_piper_voice, speak
 
-from full_voice_conversation_test import (
-    transcribe_speech,
-    get_ai_response,
-    speak,
-    history
-)
-
-MIC_DEVICE = 1
-SAMPLE_RATE = 44100
-BLOCK_SIZE = 3528
-WAKE_THRESHOLD = 0.5
-
-print("Loading wake word engine...")
-
-wake_model = Model(
-    wakeword_models=["hey_jarvis"],
-    inference_framework="onnx"
-)
+WAKE_PHRASES = {
+    "hey taat",
+    "hey tart",
+    "hey tat",
+    "hey taught"
+}
 
 
-def wait_for_wake_word():
-    wake_model.reset()
-
-    print("\nSTANDBY: Say Hey Jarvis")
-
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        blocksize=BLOCK_SIZE,
-        device=MIC_DEVICE,
-        channels=1,
-        dtype="int16"
-    ) as stream:
-
-        while True:
-            audio, overflowed = stream.read(BLOCK_SIZE)
-
-            if overflowed:
-                continue
-
-            audio = resample_poly(
-                audio.flatten().astype(np.float32),
-                160,
-                441
-            )
-
-            audio = np.clip(
-                audio, -32768, 32767
-            ).astype(np.int16)
-
-            predictions = wake_model.predict(audio)
-
-            score = predictions.get("hey_jarvis", 0)
-
-            if score >= WAKE_THRESHOLD:
-                print(f"Wake word detected: {score:.2f}")
-                return
-
+def is_wake_phrase(text):
+    words = re.sub(r"[^a-z0-9\s]", " ", text.lower()).split()
+    return bool(words) and len(words) % 2 == 0 and all(
+        " ".join(words[index:index + 2]) in WAKE_PHRASES
+        for index in range(0, len(words), 2)
+    )
 
 
 STANDBY_COMMANDS = {
@@ -129,68 +89,165 @@ def normalize_command(text):
     return command.strip()
 
 
-def active_conversation():
+class _VoiceSession:
+    def __init__(self, on_event, text_input, stop_event, language_input=None, greeting=None):
+        self.on_event = on_event
+        self.text_input = text_input
+        self.stop_event = stop_event if stop_event is not None else Event()
+        self.memory = ConversationMemory(max_exchanges=MAX_HISTORY_TURNS)
+        self.language_input = language_input
+        self.language = None
+        self.greeting = greeting
 
-    greeting = "Hello! I'm TAAT. How can I help you?"
+    def emit(self, kind, value):
+        if self.on_event is not None:
+            self.on_event(kind, value)
 
-    print("TAAT:", greeting)
-    speak(greeting)
-    time.sleep(0.5)
+    def _text_pending(self):
+        return self.text_input is not None and not self.text_input.empty()
 
-    print("\nACTIVE CONVERSATION MODE")
+    def _take_text(self):
+        if self.text_input is not None:
+            try:
+                return self.text_input.get_nowait()
+            except Empty:
+                pass
+        return None
 
-    while True:
+    def _playback(self, playing):
+        self.emit("playback", playing)
 
-        recorded_audio, duration = record_speech(timeout=30)
+    def _transcribe_conversation(self, recorded_audio):
+        if self.language_input is None:
+            return transcribe_speech(recorded_audio)
 
-        if recorded_audio is None:
-            print("Conversation timeout. Returning to standby.")
-            return
+        while True:
+            try:
+                self.language = self.language_input.get_nowait()
+            except Empty:
+                return transcribe_speech(recorded_audio, language=self.language)
 
-        user_input = transcribe_speech(recorded_audio)
+    def _say(self, text, *, private=False):
+        print("TAAT:", "[Name-based greeting]" if private else text)
+        self.emit("robot", text)
+        if not speak(
+            text, cancel_event=self.stop_event, on_playback=self._playback, offline=private
+        ):
+            if not self.stop_event.is_set():
+                self.emit("error", "Speech playback was unavailable.")
+        self.stop_event.wait(0.5)
 
-        if not user_input:
-            continue
+    def wait_for_wake_word(self):
+        self.emit("state", "standby")
+        print("\nSTANDBY: Say Hey TAAT")
 
-        print("You:", user_input)
+        while not self.stop_event.is_set() and not self._text_pending():
+            recorded_audio, duration = record_speech(
+                stop_event=self.stop_event, text_pending=self._text_pending
+            )
+            if recorded_audio is None or self.stop_event.is_set():
+                break
 
-        command = normalize_command(user_input)
+            wake_started_at = monotonic() - duration
+            text = transcribe_speech(recorded_audio, wake_mode=True)
+            if not text:
+                continue
 
-        if command in STANDBY_COMMANDS:
-            print("Command recognized: STANDBY")
-            speak("Okay. Call me whenever you need me.")
-            time.sleep(0.5)
-            return
+            print("Heard:", text)
+            if is_wake_phrase(text):
+                print("WAKE WORD DETECTED: Hey TAAT")
+                return wake_started_at
 
-        if command in CLEAR_MEMORY_COMMANDS:
-            print("Command recognized: CLEAR MEMORY")
-            history.clear()
-            speak("I have cleared our conversation memory.")
-            time.sleep(0.5)
-            continue
+            print("Wake phrase rejected.")
 
-        answer = speak_streaming_response(user_input)
+        return None
 
-        if answer:
-            time.sleep(0.5)
+    def active_conversation(self, wake_started_at):
+        if wake_started_at is not None:
+            greeting = self.greeting(wake_started_at) if self.greeting is not None else None
+            self._say(greeting or "Hello! I'm TAAT. How can I help you?", private=bool(greeting))
+
+        print("\nACTIVE CONVERSATION MODE")
+        while not self.stop_event.is_set():
+            user_input = self._take_text()
+            if user_input is None:
+                recorded_audio, _ = record_speech(
+                    timeout=CONVERSATION_TIMEOUT,
+                    stop_event=self.stop_event,
+                    text_pending=self._text_pending,
+                    on_listening=lambda: self.emit("state", "listening"),
+                )
+                if self.stop_event.is_set():
+                    return
+                if recorded_audio is None:
+                    if self._text_pending():
+                        continue
+                    print("Conversation timeout. Returning to standby.")
+                    return
+
+                user_input = self._transcribe_conversation(recorded_audio)
+
+            if self.stop_event.is_set() or not user_input:
+                continue
+
+            print("You:", user_input)
+            self.emit("user", user_input)
+            command = normalize_command(user_input)
+
+            if command in STANDBY_COMMANDS:
+                print("Command recognized: STANDBY")
+                self._say("Okay. Call me whenever you need me.")
+                return
+
+            if command in CLEAR_MEMORY_COMMANDS:
+                print("Command recognized: CLEAR MEMORY")
+                self.memory.clear()
+                self._say("I have cleared our conversation memory.")
+                continue
+
+            self.emit("state", "thinking")
+            answer = speak_streaming_response(
+                user_input,
+                self.memory,
+                cancel_event=self.stop_event,
+                on_playback=self._playback,
+                on_reply=lambda reply: self.emit("robot", reply),
+                on_error=lambda message: self.emit("error", message),
+            )
+            if answer:
+                self.stop_event.wait(0.5)
+            elif not self.stop_event.is_set():
+                self.emit("error", "TAAT did not finish the reply. Please try again.")
 
 
-def main():
-
+def main(*, on_event=None, text_input=None, stop_event=None, language_input=None, greeting=None):
+    load_voice_activity_detector()
+    load_whisper_model()
+    load_piper_voice()
+    session = _VoiceSession(on_event, text_input, stop_event, language_input, greeting)
     print("==============================")
     print("TAAT CARE V2 - VOICE ASSISTANT")
     print("==============================")
-    print("Temporary wake word: Hey Jarvis")
+    print("Wake phrase: Hey TAAT")
     print("Continuous conversation enabled")
     print("Press Ctrl+C to stop")
 
     try:
-        while True:
-            wait_for_wake_word()
-            active_conversation()
+        while not session.stop_event.is_set():
+            wake_started_at = session.wait_for_wake_word()
+            if session.stop_event.is_set():
+                break
+
+            try:
+                session.active_conversation(wake_started_at)
+            except (requests.RequestException, PortAudioError, OSError, RuntimeError, ValueError) as error:
+                print(f"Voice turn failed: {error}")
+                session.emit("error", "Voice turn failed. Say Hey TAAT to try again.")
 
     except KeyboardInterrupt:
         print("\nTAAT stopped.")
+    finally:
+        session.emit("state", "standby")
 
 
 if __name__ == "__main__":
