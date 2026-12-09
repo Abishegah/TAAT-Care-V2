@@ -5,7 +5,7 @@ import requests
 import json
 import time
 import wave
-import winsound
+
 from pathlib import Path
 from piper import PiperVoice
 
@@ -13,15 +13,22 @@ from scipy.signal import resample_poly
 from faster_whisper import WhisperModel
 from faster_whisper.vad import get_vad_model
 from collections import deque
+from config import (
+    MIC_DEVICE, SAMPLE_RATE, BLOCK_SIZE,
+    OLLAMA_BASE_URL, OLLAMA_MODEL,
+    OLLAMA_KEEP_ALIVE, WHISPER_MODEL,
+    WHISPER_DEVICE, WHISPER_COMPUTE_TYPE,
+    PIPER_MODEL_PATH
+)
 
 
 # ==========================================
 # MICROPHONE CONFIGURATION
 # ==========================================
 
-SAMPLE_RATE = 44100
-MIC_DEVICE = 1
-BLOCK_SIZE = 8820
+
+
+
 
 BLOCK_DURATION = BLOCK_SIZE / SAMPLE_RATE
 
@@ -43,12 +50,12 @@ MAX_RECORDING_DURATION = 30
 # OLLAMA CONFIGURATION
 # ==========================================
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL_NAME = "llama3.2:3b"
+OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/chat"
+MODEL_NAME = OLLAMA_MODEL
 
 MAX_HISTORY_TURNS = 5
 
-SYSTEM_PROMPT = "\nYou are TAAT, a friendly AI companion robot.\nYour name is TAAT, pronounced to rhyme with cart.\n\nBe caring, calm, helpful and respectful.\nSpeak in simple, natural English.\n\nRespond naturally according to the user's needs. Keep casual replies short. Give detailed explanations when requested. When telling stories, provide a coherent beginning, middle and ending. Avoid unnecessary grammar corrections. Never invent facts or claim unavailable abilities.\n\nUse previous conversation messages to understand\nfollow-up questions.\n\nRemember facts explicitly shared by the user.\nDo not invent personal information.\n\nWhen asked what you remember, report only facts\nactually provided by the user.\n\nIf information is unavailable, say you do not know.\n\nDo not use emojis or Markdown formatting.\n\nDo not claim to perform physical actions,\nset reminders or control devices unless\nthose capabilities are available.\n"
+SYSTEM_PROMPT = "\nYou are TAAT, a friendly AI companion robot.\nYour name is TAAT, pronounced to rhyme with cart.\n\nBe caring, calm, helpful and respectful.\nAutomatically respond in the user's language. Support English, Tamil and Sinhala. Use natural language and the correct native script. Follow explicit language switching requests.\n\nRespond naturally according to the user's needs. Keep casual replies short. Give detailed explanations when requested. When telling stories, provide a coherent beginning, middle and ending. Avoid unnecessary grammar corrections. Never invent facts or claim unavailable abilities.\n\nUse previous conversation messages to understand\nfollow-up questions.\n\nRemember facts explicitly shared by the user.\nDo not invent personal information.\n\nWhen asked what you remember, report only facts\nactually provided by the user.\n\nIf information is unavailable, say you do not know.\n\nDo not use emojis or Markdown formatting.\n\nDo not claim to perform physical actions,\nset reminders or control devices unless\nthose capabilities are available.\n"
 
 history = []
 
@@ -63,9 +70,9 @@ vad_model = get_vad_model()
 print("Loading Whisper Base...")
 
 whisper_model = WhisperModel(
-    "base",
-    device="cpu",
-    compute_type="int8",
+    WHISPER_MODEL,
+    device=WHISPER_DEVICE,
+    compute_type=WHISPER_COMPUTE_TYPE,
     local_files_only=True
 )
 
@@ -109,7 +116,7 @@ def record_speech(timeout=None):
                 print("Audio input overflow detected.")
 
             audio = resample_poly(
-                audio.flatten(), 160, 441
+                audio.flatten(), 16000, SAMPLE_RATE
             ).astype(np.float32)
 
             audio_history = np.concatenate(
@@ -207,7 +214,9 @@ def transcribe_speech(recorded_audio):
 
     segments, info = whisper_model.transcribe(
         recorded_audio,
-        language="en",
+        language=__import__("os").getenv("TAAT_STT_LANGUAGE", "auto") if __import__("os").getenv("TAAT_STT_LANGUAGE", "auto") != "auto" else None,
+        task="transcribe",
+        beam_size=5,
         vad_filter=True,
         initial_prompt=None,
         condition_on_previous_text=False
@@ -216,6 +225,9 @@ def transcribe_speech(recorded_audio):
     user_input = " ".join(
         segment.text for segment in segments
     ).strip()
+
+    print(f"Detected language: {info.language}")
+    print(f"Language confidence: {info.language_probability:.2%}")
 
     elapsed = time.perf_counter() - start_time
 
@@ -262,7 +274,44 @@ def get_ai_response(user_input, on_sentence=None, cancel_event=None):
             "role": "system",
             "content": SYSTEM_PROMPT
         }
-    ] + history + [
+    ]
+
+    if any("\u0b80" <= char <= "\u0bff" for char in user_input):
+
+        dataset_path = (
+            Path(__file__).resolve().parent
+            / "data"
+            / "tamil_conversations.json"
+        )
+
+        examples = json.loads(
+            dataset_path.read_text(encoding="utf-8-sig")
+        )
+
+        messages[0]["content"] += (
+            "\nRespond directly in natural conversational Tamil. "
+            "Understand Sri Lankan Tamil expressions. "
+            "Do not translate an English response. "
+            "Avoid unnecessarily formal language. "
+            "Complete every sentence. "
+            "Use the following examples as style guidance, "
+            "not as fixed answers."
+        )
+
+        for example in examples[:4]:
+            messages.append({
+                "role": "user",
+                "content": example["user"]
+            })
+
+            messages.append({
+                "role": "assistant",
+                "content": example["assistant"]
+            })
+
+        print("Tamil conversation guidance enabled.")
+
+    messages = messages + history + [
         {
             "role": "user",
             "content": user_input
@@ -284,7 +333,7 @@ def get_ai_response(user_input, on_sentence=None, cancel_event=None):
             "model": MODEL_NAME,
             "messages": messages,
             "stream": True,
-            "keep_alive": "10m",
+            "keep_alive": OLLAMA_KEEP_ALIVE,
             "options": {
                 "temperature": 0.3,
                 "num_predict": get_response_limit(user_input),
@@ -301,7 +350,7 @@ def get_ai_response(user_input, on_sentence=None, cancel_event=None):
 
             if cancel_event is not None and cancel_event.is_set():
                 print("\nAI response cancelled.")
-                return 
+                return
 
             if not line:
                 continue
@@ -410,7 +459,7 @@ def get_ai_response(user_input, on_sentence=None, cancel_event=None):
 # ==========================================
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "tts" / "en_US-lessac-medium.onnx"
+MODEL_PATH = PIPER_MODEL_PATH
 OUTPUT_DIR = BASE_DIR / "data"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 AUDIO_FILE = OUTPUT_DIR / "taat_full_voice_reply.wav"
@@ -425,8 +474,69 @@ def speak(text, cancel_event=None):
 
     start = time.perf_counter()
 
-    with wave.open(str(AUDIO_FILE), "wb") as wav_file:
-        voice.synthesize_wav(text, wav_file)
+
+    import asyncio
+    import edge_tts
+    import miniaudio
+
+    from config import (
+        TAMIL_TTS_VOICE,
+        TAMIL_TTS_RATE,
+        TAMIL_TTS_VOLUME
+    )
+
+    is_tamil = any(
+        "\u0B80" <= char <= "\u0BFF"
+        for char in text
+    )
+
+    if is_tamil:
+        print("Voice engine: Sri Lankan Tamil - Saranya")
+
+        mp3_file = OUTPUT_DIR / "taat_tamil_reply.mp3"
+
+        async def generate_tamil_audio():
+            communicate = edge_tts.Communicate(
+                text=text,
+                voice=TAMIL_TTS_VOICE,
+                rate=TAMIL_TTS_RATE,
+                volume=TAMIL_TTS_VOLUME
+            )
+
+            await asyncio.wait_for(
+                communicate.save(str(mp3_file)),
+                timeout=20
+            )
+
+        try:
+            asyncio.run(generate_tamil_audio())
+
+            if cancel_event is not None and cancel_event.is_set():
+                return False
+
+            decoded = miniaudio.decode_file(
+                str(mp3_file),
+                output_format=miniaudio.SampleFormat.SIGNED16,
+                nchannels=1,
+                sample_rate=24000
+            )
+
+            with wave.open(str(AUDIO_FILE), "wb") as wav_file:
+                wav_file.setnchannels(1)
+                wav_file.setsampwidth(2)
+                wav_file.setframerate(24000)
+                wav_file.writeframes(decoded.samples.tobytes())
+
+        except Exception as error:
+            print(f"Tamil speech generation failed: {error}")
+            return False
+
+    else:
+        print("Voice engine: English - Piper")
+
+        with wave.open(str(AUDIO_FILE), "wb") as wav_file:
+            voice.synthesize_wav(text, wav_file)
+
 
     synthesis_time = time.perf_counter() - start
 
@@ -443,7 +553,7 @@ def speak(text, cancel_event=None):
         channels = wav_file.getnchannels()
 
         if wav_file.getsampwidth() != 2:
-            raise ValueError("Expected 16-bit Piper audio.")
+            raise ValueError("Expected 16-bit WAV audio.")
 
         block_frames = max(1, int(sample_rate * 0.02))
 
