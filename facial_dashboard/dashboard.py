@@ -1,10 +1,19 @@
 
 import tkinter as tk
-from conversation_panel import ConversationPanel
+
+if __package__:
+    from .conversation_panel import ConversationPanel, tamil_font_family
+else:
+    from conversation_panel import ConversationPanel, tamil_font_family
 
 BG_COLOR = "#0B1423"
 FACE_COLOR = "#56E5FA"
 PANEL_COLOR = "#152438"
+FACE_WIDTH, FACE_HEIGHT = 400, 360
+
+
+def compact_layout(width, height):
+    return width < 640 or height < 420
 
 
 class RobotFace(tk.Canvas):
@@ -13,13 +22,15 @@ class RobotFace(tk.Canvas):
 
         super().__init__(
             parent,
-            width=400,
-            height=360,
+            width=FACE_WIDTH,
+            height=FACE_HEIGHT,
             bg=BG_COLOR,
             highlightthickness=0
         )
 
         self.current_state = "standby"
+        self.face_scale = 1.0
+        self.face_offset = (0, 0)
 
         self.eye_offset = 0
         self.target_offset = 0
@@ -27,9 +38,12 @@ class RobotFace(tk.Canvas):
 
         self.positions = [0, -20, 0, 20]
         self.position_index = 0
+        self.compact = False
+        self.eye_job = None
 
         self.mouth_frame = 0
         self.mouth_sizes = [3, 10, 18, 8, 14, 5]
+        self.mouth_job = None
 
         # Robot eyes
         self.left_eye = self.create_oval(
@@ -53,12 +67,29 @@ class RobotFace(tk.Canvas):
         )
 
         self.set_expression("standby")
+        self.bind("<Configure>", self.resize_face)
 
         # Start animations
         self.after(3000, self.blink)
-        self.after(20, self.animate_eyes)
         self.after(1000, self.change_direction)
-        self.after(120, self.animate_mouth)
+
+    def face_coords(self, *coords):
+        return tuple(
+            value * self.face_scale + self.face_offset[index % 2]
+            for index, value in enumerate(coords)
+        )
+
+    def resize_face(self, event):
+        self.face_scale = min(event.width / FACE_WIDTH, event.height / FACE_HEIGHT)
+        self.face_offset = (
+            (event.width - FACE_WIDTH * self.face_scale) / 2,
+            (event.height - FACE_HEIGHT * self.face_scale) / 2,
+        )
+        self.coords(self.status_text, *self.face_coords(200, 320))
+        self.itemconfig(
+            self.status_text, font=("Arial", max(8, round(16 * self.face_scale)), "bold")
+        )
+        self.draw_expression()
 
     # Update eye positions
     def update_eyes(self):
@@ -82,14 +113,12 @@ class RobotFace(tk.Canvas):
 
         self.coords(
             self.left_eye,
-            85 + offset, top,
-            155 + offset, bottom
+            *self.face_coords(85 + offset, top, 155 + offset, bottom)
         )
 
         self.coords(
             self.right_eye,
-            245 + offset, top,
-            315 + offset, bottom
+            *self.face_coords(245 + offset, top, 315 + offset, bottom)
         )
 
     # Change robot expression
@@ -105,47 +134,60 @@ class RobotFace(tk.Canvas):
 
         self.current_state = state
         self.mouth_frame = 0
+        if self.eye_job is not None and state in ("listening", "thinking"):
+            self.after_cancel(self.eye_job)
+            self.eye_job = None
+        if self.mouth_job is not None:
+            self.after_cancel(self.mouth_job)
+            self.mouth_job = None
+        self.draw_expression()
+        self.schedule_eye_motion()
+        if state == "speaking":
+            self.mouth_job = self.after(160 if self.compact else 120, self.animate_mouth)
+
+    def draw_expression(self):
+        state = self.current_state
 
         self.delete("expression")
 
         if state == "standby":
 
             self.create_arc(
-                155, 205, 245, 260,
+                *self.face_coords(155, 205, 245, 260),
                 start=180,
                 extent=180,
                 style=tk.ARC,
                 outline=FACE_COLOR,
-                width=5,
+                width=max(1, 5 * self.face_scale),
                 tags="expression"
             )
 
         elif state == "listening":
 
             self.create_oval(
-                185, 220, 215, 250,
+                *self.face_coords(185, 220, 215, 250),
                 outline=FACE_COLOR,
-                width=4,
+                width=max(1, 4 * self.face_scale),
                 tags="expression"
             )
 
             self.create_arc(
-                35, 80, 75, 180,
+                *self.face_coords(35, 80, 75, 180),
                 start=90,
                 extent=180,
                 style=tk.ARC,
                 outline=FACE_COLOR,
-                width=3,
+                width=max(1, 3 * self.face_scale),
                 tags="expression"
             )
 
             self.create_arc(
-                325, 80, 365, 180,
+                *self.face_coords(325, 80, 365, 180),
                 start=270,
                 extent=180,
                 style=tk.ARC,
                 outline=FACE_COLOR,
-                width=3,
+                width=max(1, 3 * self.face_scale),
                 tags="expression"
             )
 
@@ -154,8 +196,7 @@ class RobotFace(tk.Canvas):
             for x in [175, 200, 225]:
 
                 self.create_oval(
-                    x - 5, 230,
-                    x + 5, 240,
+                    *self.face_coords(x - 5, 230, x + 5, 240),
                     fill=FACE_COLOR,
                     outline="",
                     tags="expression"
@@ -164,9 +205,9 @@ class RobotFace(tk.Canvas):
         elif state == "speaking":
 
             self.create_oval(
-                175, 232, 225, 238,
+                *self.face_coords(175, 232, 225, 238),
                 outline=FACE_COLOR,
-                width=4,
+                width=max(1, 4 * self.face_scale),
                 tags=("expression", "speaking_mouth")
             )
 
@@ -192,26 +233,25 @@ class RobotFace(tk.Canvas):
 
         self.after(3000, self.blink)
 
-    # Smooth eye movement
+    def schedule_eye_motion(self):
+        if (
+            self.eye_job is None
+            and self.current_state in ("standby", "speaking")
+            and self.eye_offset != self.target_offset
+        ):
+            self.eye_job = self.after(60 if self.compact else 20, self.animate_eyes)
+
     def animate_eyes(self):
+        self.eye_job = None
+        if self.current_state not in ("standby", "speaking"):
+            return
 
-        if self.eye_offset < self.target_offset:
-
-            self.eye_offset = min(
-                self.eye_offset + 1,
-                self.target_offset
-            )
-
-        elif self.eye_offset > self.target_offset:
-
-            self.eye_offset = max(
-                self.eye_offset - 1,
-                self.target_offset
-            )
-
-        self.update_eyes()
-
-        self.after(20, self.animate_eyes)
+        delta = self.target_offset - self.eye_offset
+        if delta:
+            step = 3 if self.compact else 1
+            self.eye_offset += max(-step, min(step, delta))
+            self.update_eyes()
+            self.schedule_eye_motion()
 
     def change_direction(self):
 
@@ -223,36 +263,34 @@ class RobotFace(tk.Canvas):
             self.position_index + 1
         ) % len(self.positions)
 
+        self.schedule_eye_motion()
         self.after(2000, self.change_direction)
 
     # Speaking animation
     def animate_mouth(self):
+        self.mouth_job = None
+        if self.current_state != "speaking":
+            return
 
-        if self.current_state == "speaking":
-
-            size = self.mouth_sizes[
-                self.mouth_frame
-            ]
-
-            self.coords(
-                "speaking_mouth",
-                175, 235 - size,
-                225, 235 + size
-            )
-
-            self.mouth_frame = (
-                self.mouth_frame + 1
-            ) % len(self.mouth_sizes)
-
-        self.after(120, self.animate_mouth)
+        size = self.mouth_sizes[self.mouth_frame]
+        self.coords(
+            "speaking_mouth", *self.face_coords(175, 235 - size, 225, 235 + size)
+        )
+        self.mouth_frame = (self.mouth_frame + 1) % len(self.mouth_sizes)
+        self.mouth_job = self.after(160 if self.compact else 120, self.animate_mouth)
 
 
-# Main dashboard
-def main():
+def main(*, size=None, fullscreen=False, face_only=False):
 
     root = tk.Tk()
     root.title("TAAT Care - Interactive Dashboard")
-    root.geometry("800x480")
+    screen = (root.winfo_screenwidth(), root.winfo_screenheight())
+    small_display = size is None and compact_layout(*screen)
+    # Leave room for window decorations when leaving fullscreen on a small screen.
+    window_width = min(800, max(1, screen[0] - (16 if small_display else 0)))
+    window_height = min(480, max(1, screen[1] - (56 if small_display else 0)))
+    width, height = size or (window_width, window_height)
+    root.geometry(f"{width}x{height}")
     root.configure(bg=BG_COLOR)
 
     # Dashboard heading
@@ -292,21 +330,12 @@ def main():
     # Robot face
     robot = RobotFace(content)
 
-    robot.pack(
-        side="left",
-        fill="both",
-        expand=True
-    )
+    robot.grid(row=0, column=0, sticky="nsew")
 
     # Conversation panel
     conversation = ConversationPanel(content)
 
-    conversation.pack(
-        side="right",
-        fill="both",
-        expand=True,
-        padx=5
-    )
+    conversation.grid(row=0, column=1, sticky="nsew")
     # Text input area
     input_frame = tk.Frame(root, bg=BG_COLOR)
 
@@ -318,12 +347,14 @@ def main():
         before=content
     )
 
+    text_family = tamil_font_family(root)
     message_entry = tk.Entry(
         input_frame,
         bg=PANEL_COLOR,
         fg="#FFFFFF",
         insertbackground=FACE_COLOR,
-        font=("Arial", 12),
+        font=(text_family, 12),
+        width=1,
         relief="flat"
     )
 
@@ -363,6 +394,7 @@ def main():
         if not message or response_pending:
             return "break"
 
+
         response_pending = True
 
         conversation.add_message(
@@ -400,7 +432,114 @@ def main():
         "<Return>",
         send_message
     )
-    # Testing controls
+
+    def close():
+        root.destroy()
+
+    toolbar = tk.Frame(root, bg=BG_COLOR)
+    toolbar.pack(side="bottom", fill="x", before=input_frame, padx=10, pady=(0, 4))
+
+    def toggle_face_only():
+        nonlocal face_only
+        face_only = not face_only
+        apply_layout(root.winfo_width(), root.winfo_height())
+
+    def set_fullscreen(enabled):
+        root.attributes("-fullscreen", enabled)
+        fullscreen_button.configure(text="Windowed" if enabled else "Full screen")
+
+    def escape(event):
+        if root.attributes("-fullscreen"):
+            set_fullscreen(False)
+        else:
+            close()
+
+    face_button = tk.Button(toolbar, text="Face only", command=toggle_face_only)
+    fullscreen_button = tk.Button(
+        toolbar, text="Full screen",
+        command=lambda: set_fullscreen(not root.attributes("-fullscreen")),
+    )
+    exit_button = tk.Button(toolbar, text="Exit", command=close)
+    toolbar_buttons = (face_button, fullscreen_button, exit_button)
+    for button in toolbar_buttons:
+        button.configure(bg=PANEL_COLOR, fg=FACE_COLOR, relief="flat", font=("Arial", 11))
+        button.pack(side="left", fill="x", expand=True, padx=2)
+
+    last_layout = None
+
+    def apply_layout(client_width, client_height):
+        nonlocal last_layout
+        compact = compact_layout(client_width, client_height)
+        stacked = client_width < client_height
+        layout = compact, stacked, face_only
+        if layout == last_layout:
+            return
+        last_layout = layout
+
+        if compact:
+            heading.pack_forget()
+            subtitle.pack_forget()
+        else:
+            heading.pack(pady=(8, 0), before=toolbar)
+            subtitle.pack(before=toolbar)
+
+        content.pack_configure(padx=4 if compact else 10, pady=2 if compact else 5)
+        robot.compact = compact
+        conversation.set_compact(compact)
+        side_by_side = not (face_only or stacked)
+        column_group = "split" if side_by_side else ""
+        content.grid_columnconfigure(0, weight=2 if compact else 1, uniform=column_group)
+        content.grid_columnconfigure(
+            1, weight=(3 if compact else 1) if side_by_side else 0, uniform=column_group,
+        )
+        row_group = "split" if stacked and not face_only else ""
+        content.grid_rowconfigure(0, weight=1, uniform=row_group)
+        content.grid_rowconfigure(1, weight=1 if row_group else 0, uniform=row_group)
+        face_button.configure(text="Show conversation" if face_only else "Face only")
+
+        if face_only:
+            input_frame.pack_forget()
+            conversation.grid_remove()
+        else:
+            input_frame.pack(
+                side="bottom", fill="x", before=content,
+                padx=6 if compact else 15, pady=3 if compact else 5,
+            )
+            conversation.grid(
+                row=1 if stacked else 0, column=0 if stacked else 1,
+                sticky="nsew", padx=2 if compact else 5,
+            )
+
+        for button in toolbar_buttons:
+            button.pack_configure(ipady=12 if compact else 4)
+        send_button.pack_configure(ipady=11 if compact else 4)
+        message_entry.pack_configure(ipady=11 if compact else 8)
+
+    def resize_dashboard(event):
+        if event.widget is root:
+            apply_layout(event.width, event.height)
+
+    root.bind("<Configure>", resize_dashboard)
+    apply_layout(width, height)
+    if fullscreen or small_display:
+        set_fullscreen(True)
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    root.bind("<Escape>", escape)
+    root.bind(
+        "<F11>",
+        lambda event: set_fullscreen(not root.attributes("-fullscreen")),
+    )
+
+    _add_demo_controls(root, robot, conversation, message_entry)
+
+    try:
+        root.mainloop()
+    except KeyboardInterrupt:
+        close()
+
+
+def _add_demo_controls(root, robot, conversation, message_entry):
     controls = tk.Frame(
         root,
         bg=BG_COLOR
@@ -449,7 +588,6 @@ def main():
     )
 
     # Keyboard testing
-        # Keyboard testing
     for key, state in [
         ("1", "standby"),
         ("2", "listening"),
@@ -463,13 +601,5 @@ def main():
                 if root.focus_get() != message_entry
                 else None
         )
-    root.bind(
-        "<Escape>",
-        lambda event: root.destroy()
-    )
-
-    root.mainloop()
-
-
 if __name__ == "__main__":
     main()

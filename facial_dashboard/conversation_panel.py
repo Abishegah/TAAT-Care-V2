@@ -1,11 +1,20 @@
 
 import tkinter as tk
+from tkinter import font as tkfont
 
 # Dashboard colours
 BG_COLOR = "#0B1423"
 PANEL_COLOR = "#152438"
 FACE_COLOR = "#56E5FA"
 TEXT_COLOR = "#FFFFFF"
+
+
+def tamil_font_family(parent):
+    available = {family.casefold(): family for family in tkfont.families(parent)}
+    for family in ("Noto Sans Tamil", "Nirmala UI", "Latha", "Lohit Tamil"):
+        if family.casefold() in available:
+            return available[family.casefold()]
+    return tkfont.nametofont("TkDefaultFont", root=parent).actual("family")
 
 
 class ConversationPanel(tk.Frame):
@@ -16,6 +25,9 @@ class ConversationPanel(tk.Frame):
             parent,
             bg=PANEL_COLOR
         )
+        family = tamil_font_family(self)
+        self.message_font = tkfont.Font(root=self, family=family, size=12)
+        self.speaker_font = tkfont.Font(root=self, family=family, size=12, weight="bold")
 
         # Panel heading
         self.heading = tk.Label(
@@ -58,9 +70,10 @@ class ConversationPanel(tk.Frame):
             self.container,
             bg=BG_COLOR,
             fg=TEXT_COLOR,
-            font=("Arial", 12),
+            font=self.message_font,
             wrap="word",
             height=8,
+            width=1,
             relief="flat",
             padx=12,
             pady=10,
@@ -81,18 +94,60 @@ class ConversationPanel(tk.Frame):
         self.chat_box.tag_config(
             "user",
             foreground=FACE_COLOR,
-            font=("Arial", 12, "bold")
+            font=self.speaker_font
         )
 
         self.chat_box.tag_config(
             "robot",
             foreground="#86EFAC",
-            font=("Arial", 12, "bold")
+            font=self.speaker_font
         )
 
         self.chat_box.config(
             state="disabled"
         )
+        self.compact = False
+        self.drag_y = None
+        self.chat_box.bind("<ButtonPress-1>", self.start_drag)
+        self.chat_box.bind("<B1-Motion>", self.scroll_drag)
+        self.chat_box.bind("<ButtonRelease-1>", self.stop_drag)
+
+    def set_compact(self, compact):
+        self.compact = compact
+        size = 11 if compact else 12
+        self.message_font.configure(size=size)
+        self.speaker_font.configure(size=size)
+        self.heading.configure(
+            text="LIVE SUBTITLES" if compact else "LIVE CONVERSATION",
+            font=("Arial", 10 if compact else 14, "bold"),
+        )
+        self.heading.pack_configure(pady=(4, 2) if compact else (10, 5))
+        self.container.pack_configure(padx=4 if compact else 15, pady=4 if compact else 10)
+        self.scrollbar.configure(width=36 if compact else 16)
+        self.chat_box.configure(
+            height=1 if compact else 8,
+            padx=6 if compact else 12,
+            pady=5 if compact else 10,
+        )
+
+    def start_drag(self, event):
+        if self.compact:
+            self.drag_y = event.y
+            return "break"
+
+    def scroll_drag(self, event):
+        if self.compact and self.drag_y is not None:
+            line_height = self.message_font.metrics("linespace")
+            lines = int((event.y - self.drag_y) / line_height)
+            if lines:
+                self.chat_box.yview_scroll(-lines, "units")
+                self.drag_y += lines * line_height
+            return "break"
+
+    def stop_drag(self, event):
+        if self.compact:
+            self.drag_y = None
+            return "break"
 
     # Display conversation message
     def add_message(self, speaker, message):
