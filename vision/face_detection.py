@@ -2,10 +2,14 @@
 """TAAT Care camera testing and human face detection."""
 
 import argparse
-import platform
 import sys
 
 import cv2
+
+if __package__:
+    from .camera import open_camera
+else:
+    from camera import open_camera
 
 
 def detect_faces(classifier, frame):
@@ -36,20 +40,17 @@ def main():
         help="Test camera without opening a preview"
     )
 
+    parser.add_argument("--backend", choices=("opencv", "picamera2"), default="opencv")
     args = parser.parse_args()
 
     if args.camera < 0:
         parser.error("Camera index must be zero or positive.")
 
-    if platform.system() == "Windows":
-        backend = cv2.CAP_DSHOW
-    else:
-        backend = cv2.CAP_ANY
-
-    camera = cv2.VideoCapture(args.camera, backend)
+    camera = None
     window_open = False
 
     try:
+        camera = open_camera(args.camera, args.backend)
         if not camera.isOpened():
             print("Error: Camera could not be opened.")
             return 1
@@ -140,12 +141,13 @@ def main():
     except KeyboardInterrupt:
         return 0
 
-    except cv2.error as error:
-        print(f"OpenCV error: {error}", file=sys.stderr)
+    except (ImportError, OSError, RuntimeError, cv2.error) as error:
+        print(f"Camera error: {error}", file=sys.stderr)
         return 1
 
     finally:
-        camera.release()
+        if camera is not None:
+            camera.release()
 
         if window_open:
             cv2.destroyAllWindows()

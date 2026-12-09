@@ -1,8 +1,15 @@
 
-import cv2
+import argparse
 import time
 
-from profile_storage import save_profile
+import cv2
+
+if __package__:
+    from .camera import open_camera
+    from .profile_storage import save_profile
+else:
+    from camera import open_camera
+    from profile_storage import save_profile
 
 SAMPLE_COUNT = 30
 SAMPLE_INTERVAL = 0.5
@@ -13,7 +20,7 @@ face_detector = cv2.CascadeClassifier(
 )
 
 
-def register_face():
+def register_face(camera_index=0, backend="opencv"):
 
     print("=== TAAT Care Face Registration ===")
 
@@ -44,13 +51,14 @@ def register_face():
         print("Error: Face detection model not loaded.")
         return
 
-    camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    camera = None
 
     samples = []
     last_capture = 0
     window_name = "TAAT Care - Face Registration"
 
     try:
+        camera = open_camera(camera_index, backend)
 
         if not camera.isOpened():
             print("Error: Camera could not be opened.")
@@ -163,6 +171,7 @@ def register_face():
                 return
 
         camera.release()
+        camera = None
         cv2.destroyAllWindows()
 
         print("\nFace sample collection completed.")
@@ -195,7 +204,8 @@ def register_face():
 
     finally:
 
-        camera.release()
+        if camera is not None:
+            camera.release()
         cv2.destroyAllWindows()
         samples.clear()
 
@@ -204,4 +214,10 @@ def register_face():
 
 
 if __name__ == "__main__":
-    register_face()
+    parser = argparse.ArgumentParser(description="Register your face with TAAT Care.")
+    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--backend", choices=("opencv", "picamera2"), default="opencv")
+    args = parser.parse_args()
+    if args.camera < 0:
+        parser.error("--camera must be a nonnegative index")
+    register_face(args.camera, args.backend)

@@ -1,8 +1,12 @@
 import cv2
 import platform
 
-from face_recognition import FaceRecognizer
-from face_tracking import FaceTracker
+if __package__:
+    from .face_recognition import FaceRecognizer
+    from .face_tracking import FaceTracker
+else:
+    from face_recognition import FaceRecognizer
+    from face_tracking import FaceTracker
 
 
 class VisionSystem:

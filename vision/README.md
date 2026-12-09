@@ -535,3 +535,17 @@ System integration and Raspberry Pi deployment
 are handed over to Abishegah Arunan.
 
 Development verification date: 2026-12-08.
+
+## Raspberry Pi 4 CSI Camera Module
+
+For a ribbon-connected Pi Camera Module, use the Raspberry Pi OS Picamera2 and libcamera packages. A virtual environment using the OS Python may need `--system-site-packages` to see those packages. Keep the OpenCV path for USB webcams. Confirm that the app's Python can import `picamera2` and that its OpenCV build exposes `cv2.face` before enrolling. Use an unlocked desktop Secret Service keyring for Linux profile encryption. Profiles are stored under `$XDG_DATA_HOME/TAAT-Care/profiles`, using `~/.local/share` when that variable is unset. Enroll consenting people on the target device. [Pi camera documentation](https://www.raspberrypi.com/documentation/accessories/camera-software.html#use-libcamera-from-python-with-picamera2) · [Picamera2 manual](https://pip.raspberrypi.com/categories/652-raspberry-pi-camera-module-2/documents/RP-008156-DS-7-picamera2-manual.pdf)
+
+With the app's virtual environment active on the Pi, run these checks in order:
+
+```bash
+rpicam-hello --list-cameras
+python -m vision.face_detection --probe --camera 0 --backend picamera2
+python -m vision.face_registration --camera 0 --backend picamera2
+```
+
+The laptop camera probe passed. The Picamera2 adapter was tested with a simulated device. Actual Pi Camera Module capture, secure keyring access, and enrollment require an on-device check.
