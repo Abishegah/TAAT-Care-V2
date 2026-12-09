@@ -21,11 +21,11 @@ WAKE_PHRASES = {
 
 
 def is_wake_phrase(text):
-    phrase = text.lower().strip()
-    phrase = re.sub(r"[^a-z0-9\s]", "", phrase)
-    phrase = re.sub(r"\s+", " ", phrase).strip()
-
-    return phrase in WAKE_PHRASES
+    words = re.sub(r"[^a-z0-9\s]", " ", text.lower()).split()
+    return bool(words) and len(words) % 2 == 0 and all(
+        " ".join(words[index:index + 2]) in WAKE_PHRASES
+        for index in range(0, len(words), 2)
+    )
 
 
 STANDBY_COMMANDS = {
