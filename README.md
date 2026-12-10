@@ -322,6 +322,36 @@ Each development stage focuses on establishing reliable functionality before int
 **Current Platform:** Windows
 
 **Target Platform:** Raspberry Pi with ESP32-based robotic hardware.
+## Current Development Status — December 2026
+
+### Implemented Software Features
+
+- Bilingual Tamil and English voice interaction
+- Wake-word detection
+- Automatic language detection
+- Speech-to-text and text-to-speech
+- AI-powered conversational responses
+- Conversation memory
+- Animated robotic facial dashboard
+- Real-time conversation subtitles
+- Computer vision and face detection
+- Experimental facial recognition
+- Encrypted biometric profile storage
+- Personalized greetings with generic fallback
+- 480 × 320 display support
+
+### Current Development
+
+- Raspberry Pi 4 deployment
+- Touchscreen configuration
+- Hardware and software integration
+- Facial recognition accuracy improvements
+- Arduino Uno-based six-wheel rover movement
+- Obstacle detection and autonomous navigation
+
+### Project Vision
+
+TAAT Care aims to provide an accessible, interactive and intelligent personal assistance experience by combining artificial intelligence, computer vision, voice technology and robotics in a unified system.
 
 ---
 
